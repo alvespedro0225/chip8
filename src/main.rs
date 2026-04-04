@@ -10,9 +10,10 @@ use std::{
 use chip8::{chip8::Chip8, display::Renderer};
 use sdl3::event::Event;
 
-const TARGET_FPS: f64 = 60.0;
+const TARGET_FPS: f64 = 144.0;
 const FRAME_TIME: f64 = 1.0 / TARGET_FPS;
 fn main() {
+    // TODO proper arg parsing and config file
     let mut args = args();
     let _ = args.next();
     let path = args.next().unwrap();
@@ -35,10 +36,17 @@ fn main() {
                 None
             };
 
-            tx.send(msg).unwrap();
+            let send = tx.send(msg);
+
+            if send.is_err() {
+                return;
+            }
+
             let end = Instant::now();
             let elapsed = end - start;
-            thread::sleep(Duration::from_secs_f64(FRAME_TIME) - elapsed);
+            if !elapsed.is_zero() {
+                thread::sleep(Duration::from_secs_f64(FRAME_TIME) - elapsed);
+            }
         }
     });
 
