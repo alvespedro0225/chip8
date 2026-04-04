@@ -26,7 +26,7 @@ fn main() {
     let context = sdl3::init().unwrap();
     let pump = Rc::new(RefCell::new(context.event_pump().unwrap()));
     let mut renderer = Renderer::new(context);
-    let mut c8 = Chip8::new(buf, SdlKeyboard::new(pump.clone()), None);
+    let mut c8 = Chip8::new(buf, SdlKeyboard::new(pump.clone()), None, None);
 
     loop {
         let start = Instant::now();

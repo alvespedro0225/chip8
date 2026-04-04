@@ -48,6 +48,8 @@ const REGISTER_AMOUNT: usize = 16;
 const SCREEN_START: usize = 0xF00;
 const SCREEN_END: usize = 0xFFF;
 
+type Quirks = HashSet<Quirk>;
+
 #[derive(Debug)]
 pub struct Chip8<K: KeyboardManager> {
     memory: [u8; MEM_SIZE],
@@ -75,14 +77,14 @@ fn decrement_timer(timer: Arc<AtomicU8>) {
 }
 
 impl<K: KeyboardManager> Chip8<K> {
-    pub fn new(rom: Vec<u8>, keyboard: K, keymap: Option<Keymap>) -> Self {
+    pub fn new(rom: Vec<u8>, keyboard: K, keymap: Option<Keymap>, quirks: Option<Quirks>) -> Self {
         let mut chip8 = Self {
             memory: [0; MEM_SIZE],
             register_v: [0; REGISTER_AMOUNT],
             call_stack: Vec::new(),
             pc: MEM_START,
             register_i: 0,
-            quirks: HashSet::default(),
+            quirks: quirks.unwrap_or_else(default_quirks),
             keyboard,
             keymap: keymap.unwrap_or_else(default_keymap),
             delay: Arc::new(AtomicU8::default()),
@@ -240,12 +242,21 @@ impl<K: KeyboardManager> Chip8<K> {
                 self.register_v[x] = self.register_v[y];
             }
             Instruction::I8XY1(x, y) => {
+                if self.quirks.contains(&Quirk::VfReset) {
+                    self.set_flag(0);
+                }
                 self.register_v[x] |= self.register_v[y];
             }
             Instruction::I8XY2(x, y) => {
+                if self.quirks.contains(&Quirk::VfReset) {
+                    self.set_flag(0);
+                }
                 self.register_v[x] &= self.register_v[y];
             }
             Instruction::I8XY3(x, y) => {
+                if self.quirks.contains(&Quirk::VfReset) {
+                    self.set_flag(0);
+                }
                 self.register_v[x] ^= self.register_v[y];
             }
             Instruction::I8XY4(x, y) => {
@@ -438,8 +449,18 @@ impl<K: KeyboardManager> Chip8<K> {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Hash, Eq)]
-enum Quirk {
+pub enum Quirk {
     SetYOnShift,
     IncrementIOnMemory,
     Nnx,
+    VfReset,
+}
+
+fn default_quirks() -> Quirks {
+    let mut set = HashSet::new();
+    set.insert(Quirk::VfReset);
+    set.insert(Quirk::IncrementIOnMemory);
+    set.insert(Quirk::SetYOnShift);
+
+    set
 }
