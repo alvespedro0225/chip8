@@ -419,6 +419,10 @@ impl<K: KeyboardManager> Chip8<K> {
 
             self.memory[index] ^= first_byte_sprite;
 
+            if coord_x / 8 == 7 {
+                continue;
+            }
+
             if offset > 0 && index < SCREEN_END {
                 let second_byte = self.memory[index + 1];
                 let second_byte_sprite = sprite << (8 - offset);
