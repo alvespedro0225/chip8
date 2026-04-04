@@ -22,14 +22,15 @@ const FONT: [u8; 80] = [
 ];
 const MEM_SIZE: usize = 4096;
 const FONT_START: usize = 0x50;
-const DISPLAY_W: usize = 64;
-const DISPLAY_H: usize = 32;
+pub(crate) const DISPLAY_W: u32 = 64;
+pub(crate) const DISPLAY_H: u32 = 32;
 const DISPLAY_LEN: i32 = 256;
 const MEM_START: usize = 0x200;
 const REGISTER_AMOUNT: usize = 16;
 const SCREEN_START: usize = 0xF00;
 const SCREEN_END: usize = 0xFFF;
 
+#[derive(Debug)]
 pub struct Chip8 {
     memory: [u8; MEM_SIZE],
     register_v: [u8; REGISTER_AMOUNT],
@@ -55,6 +56,7 @@ impl Chip8 {
     pub fn fetch_and_decode(&mut self) -> Instruction {
         let high = self.memory[self.pc] as u16;
         let low = self.memory[self.pc + 1] as u16;
+        self.pc += 2;
         let instruction = high << 8 | low;
         let x = ((instruction & 0x0F00) >> 8) as usize;
         let y = ((instruction & 0x00F0) >> 4) as usize;
@@ -130,25 +132,24 @@ impl Chip8 {
     }
 
     fn draw_screen(&mut self, x: usize, y: usize, n: u8) {
-        let coord_x = self.register_v[x] % 64;
-        let coord_y = self.register_v[y] % 32;
+        let coord_x = (self.register_v[x] % 64) as usize;
+        let coord_y = (self.register_v[y] % 32) as usize;
+        let offset = coord_x % 8;
         *self.flag_mut() = 0;
 
         for i in 0..n {
             let sprite = self.memory[self.register_i + i as usize];
-            let coord_y = coord_y + i;
-            let index = (coord_x / 8 + 8 * coord_y) as usize;
+            let index = SCREEN_START + coord_x / 8 + (coord_y + i as usize) * 8;
 
             if index > SCREEN_END {
                 break;
             }
             // Contiguos pixels may be stored in different bytes
             // so an offset is necessary for that case
-            let offset = coord_x % 8;
             let first_byte = self.memory[index];
             let first_byte_sprite = sprite >> offset;
 
-            if first_byte ^ first_byte_sprite != 0 {
+            if first_byte & first_byte_sprite != 0 {
                 *self.flag_mut() = 1;
             }
 
@@ -158,13 +159,18 @@ impl Chip8 {
                 let second_byte = self.memory[index + 1];
                 let second_byte_sprite = sprite << (8 - offset);
 
-                if second_byte ^ second_byte_sprite != 0 {
+                if second_byte & second_byte_sprite != 0 {
                     *self.flag_mut() = 1;
                 }
 
                 self.memory[index + 1] ^= second_byte_sprite;
             }
         }
+    }
+
+    #[inline]
+    pub fn display(&self) -> &[u8] {
+        &self.memory[SCREEN_START..(SCREEN_END + 1)]
     }
 
     #[inline]
