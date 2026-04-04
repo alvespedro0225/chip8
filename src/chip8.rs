@@ -1,8 +1,25 @@
-use std::{collections::HashSet, process};
+use std::{
+    collections::HashSet,
+    hash::Hash,
+    process,
+    sync::{
+        Arc,
+        atomic::{AtomicU8, Ordering},
+    },
+    thread,
+    time::Duration,
+};
 
-use crate::chip8::intruction::Instruction;
+use crate::chip8::{
+    intruction::Instruction,
+    keyboard::KeyboardManager,
+    keymap::{Keymap, default_keymap},
+};
+pub use keyboard::SdlKeyboard;
 
 mod intruction;
+mod keyboard;
+mod keymap;
 
 const FONT: [u8; 80] = [
     0xF0, 0x90, 0x90, 0x90, 0xF0, // 0
@@ -24,26 +41,41 @@ const FONT: [u8; 80] = [
 ];
 const MEM_SIZE: usize = 4096;
 const FONT_START: usize = 0x50;
-pub(crate) const DISPLAY_W: u32 = 64;
-pub(crate) const DISPLAY_H: u32 = 32;
-const DISPLAY_LEN: i32 = 256;
+pub(crate) const SCREEN_W: u32 = 64;
+pub(crate) const SCREEN_H: u32 = 32;
 const MEM_START: usize = 0x200;
 const REGISTER_AMOUNT: usize = 16;
 const SCREEN_START: usize = 0xF00;
 const SCREEN_END: usize = 0xFFF;
 
 #[derive(Debug)]
-pub struct Chip8 {
+pub struct Chip8<K: KeyboardManager> {
     memory: [u8; MEM_SIZE],
     register_v: [u8; REGISTER_AMOUNT],
     register_i: usize,
     call_stack: Vec<usize>,
     pc: usize,
     quirks: HashSet<Quirk>,
+    keyboard: K,
+    keymap: Keymap,
+    delay: Arc<AtomicU8>,
+    sound: Arc<AtomicU8>,
 }
 
-impl Chip8 {
-    pub fn new(rom: Vec<u8>) -> Self {
+fn decrement_timer(timer: Arc<AtomicU8>) {
+    loop {
+        timer
+            .fetch_update(Ordering::Release, Ordering::Acquire, |v| {
+                Some(v.saturating_sub(1))
+            })
+            .unwrap();
+
+        thread::sleep(Duration::from_secs_f64(1.0 / 60.0));
+    }
+}
+
+impl<K: KeyboardManager> Chip8<K> {
+    pub fn new(rom: Vec<u8>, keyboard: K, keymap: Option<Keymap>) -> Self {
         let mut chip8 = Self {
             memory: [0; MEM_SIZE],
             register_v: [0; REGISTER_AMOUNT],
@@ -51,13 +83,33 @@ impl Chip8 {
             pc: MEM_START,
             register_i: 0,
             quirks: HashSet::default(),
+            keyboard,
+            keymap: keymap.unwrap_or_else(default_keymap),
+            delay: Arc::new(AtomicU8::default()),
+            sound: Arc::new(AtomicU8::default()),
         };
         chip8.memory[MEM_START..(MEM_START + rom.len())].copy_from_slice(&rom);
         chip8.memory[FONT_START..(FONT_START + 80)].copy_from_slice(&FONT);
+
+        let d = chip8.delay.clone();
+        thread::spawn(|| {
+            decrement_timer(d);
+        });
+        let s = chip8.sound.clone();
+        thread::spawn(|| {
+            decrement_timer(s);
+        });
         chip8
     }
 
-    pub fn fetch_and_decode(&mut self) -> Instruction {
+    pub fn update(&mut self) -> bool {
+        let instruction = self.fetch_and_decode();
+        let render = instruction.should_render();
+        self.execute(instruction);
+        render
+    }
+
+    fn fetch_and_decode(&mut self) -> Instruction {
         let high = self.memory[self.pc] as u16;
         let low = self.memory[self.pc + 1] as u16;
         self.pc += 2;
@@ -66,7 +118,7 @@ impl Chip8 {
         let y = ((instruction & 0x00F0) >> 4) as usize;
         let n = (instruction & 0x000F) as u8;
         let nn = (instruction & 0x00FF) as u8;
-        let nnn = instruction & 0x0FFF;
+        let nnn = (instruction & 0x0FFF) as usize;
 
         match (instruction & 0xF000) >> 12 {
             0x0 => match nnn {
@@ -77,8 +129,8 @@ impl Chip8 {
                     unreachable!()
                 }
             },
-            0x1 => Instruction::I1NNN(nnn as usize),
-            0x2 => Instruction::I2NNN(nnn as usize),
+            0x1 => Instruction::I1NNN(nnn),
+            0x2 => Instruction::I2NNN(nnn),
             0x3 => Instruction::I3XNN(x, nn),
             0x4 => Instruction::I4XNN(x, nn),
             0x5 => match n {
@@ -112,19 +164,25 @@ impl Chip8 {
                     unreachable!();
                 }
             },
-            0xA => Instruction::IANNN(nnn as usize),
-            0xB => {
-                todo!()
-            }
-            0xC => {
-                todo!()
-            }
+            0xA => Instruction::IANNN(nnn),
+            0xB => Instruction::IBNNN(nnn),
+            0xC => Instruction::ICXNN(x, nn),
             0xD => Instruction::IDXYN(x, y, n),
-            0xE => {
-                todo!()
-            }
+            0xE => match nn {
+                0x9E => Instruction::IEX9E(x),
+                0xA1 => Instruction::IEXA1(x),
+                _ => {
+                    self.unknown_instruction(instruction);
+                    unreachable!();
+                }
+            },
             0xF => match nn {
+                0x0A => Instruction::IFX0A(x),
+                0x07 => Instruction::IFX07(x),
+                0x15 => Instruction::IFX15(x),
                 0x1E => Instruction::IFX1E(x),
+                0x18 => Instruction::IFX18(x),
+                0x29 => Instruction::IFX29(x),
                 0x33 => Instruction::IFX33(x),
                 0x55 => Instruction::IFX55(x),
                 0x65 => Instruction::IFX65(x),
@@ -139,7 +197,7 @@ impl Chip8 {
         }
     }
 
-    pub fn execute(&mut self, instruction: Instruction) {
+    fn execute(&mut self, instruction: Instruction) {
         match instruction {
             Instruction::I00E0 => {
                 // Clears screen
@@ -193,12 +251,12 @@ impl Chip8 {
             Instruction::I8XY4(x, y) => {
                 let (res, of) = self.register_v[x].overflowing_add(self.register_v[y]);
                 self.register_v[x] = res;
-                *self.flag_mut() = if of { 1 } else { 0 };
+                self.set_flag(if of { 1 } else { 0 });
             }
             Instruction::I8XY5(x, y) => {
                 let (res, uf) = self.register_v[x].overflowing_sub(self.register_v[y]);
                 self.register_v[x] = res;
-                *self.flag_mut() = if uf { 0 } else { 1 };
+                self.set_flag(if uf { 0 } else { 1 });
             }
             Instruction::I8XY6(x, y) => {
                 if self.quirks.contains(&Quirk::SetYOnShift) {
@@ -207,12 +265,12 @@ impl Chip8 {
 
                 let flag = (self.register_v[x] & 1) == 1;
                 self.register_v[x] >>= 1;
-                *self.flag_mut() = if flag { 1 } else { 0 };
+                self.set_flag(if flag { 1 } else { 0 });
             }
             Instruction::I8XY7(x, y) => {
                 let (res, uf) = self.register_v[y].overflowing_sub(self.register_v[x]);
                 self.register_v[x] = res;
-                *self.flag_mut() = if uf { 0 } else { 1 };
+                self.set_flag(if uf { 0 } else { 1 });
             }
             Instruction::I8XYE(x, y) => {
                 if self.quirks.contains(&Quirk::SetYOnShift) {
@@ -221,7 +279,7 @@ impl Chip8 {
 
                 let flag = (self.register_v[x] & (1 << 7)) > 0;
                 self.register_v[x] <<= 1;
-                *self.flag_mut() = if flag { 1 } else { 0 };
+                self.set_flag(if flag { 1 } else { 0 });
             }
             Instruction::I9XY0(x, y) => {
                 if self.register_v[x] != self.register_v[y] {
@@ -231,14 +289,69 @@ impl Chip8 {
             Instruction::IANNN(nnn) => {
                 self.register_i = nnn;
             }
+            Instruction::IBNNN(nnn) => {
+                if self.quirks.contains(&Quirk::Nnx) {
+                    let x = (nnn & 0xF00) >> 8;
+                    let nn = nnn & 0x0FF;
+                    let index = x * 100 + nn;
+                    self.pc = index + self.register_v[x] as usize;
+                } else {
+                    self.pc = nnn + self.register_v[0] as usize;
+                }
+            }
+            Instruction::ICXNN(x, nn) => {
+                let r = rand::random_range(0..=255);
+                self.register_v[x] = r & nn;
+            }
             Instruction::IDXYN(x, y, n) => {
                 self.draw_screen(x, y, n);
+            }
+            Instruction::IEX9E(x) => {
+                let code = self
+                    .keymap
+                    .get(&self.register_v[x].try_into().unwrap())
+                    .unwrap();
+                if self.keyboard.is_pressed(*code) {
+                    self.pc += 2;
+                }
+            }
+            Instruction::IEXA1(x) => {
+                let code = self
+                    .keymap
+                    .get(&self.register_v[x].try_into().unwrap())
+                    .unwrap();
+                if !self.keyboard.is_pressed(*code) {
+                    self.pc += 2;
+                }
+            }
+            Instruction::IFX07(x) => {
+                self.register_v[x] = self.delay.load(Ordering::Relaxed);
+            }
+            Instruction::IFX0A(x) => {
+                for (hex, code) in self.keymap.iter() {
+                    if self.keyboard.is_pressed(*code) {
+                        self.register_v[x] = hex.inner as u8;
+                        return;
+                    }
+                }
+
+                self.pc -= 2;
+            }
+            Instruction::IFX15(x) => {
+                self.delay.store(self.register_v[x], Ordering::Relaxed);
+            }
+            Instruction::IFX18(x) => {
+                self.sound.store(self.register_v[x], Ordering::Relaxed);
             }
             Instruction::IFX1E(x) => {
                 self.register_i += self.register_v[x] as usize;
                 if self.register_i >= MEM_SIZE {
-                    *self.flag_mut() = 1;
+                    self.set_flag(1);
                 }
+            }
+            Instruction::IFX29(x) => {
+                let index = self.register_v[x] as usize + FONT_START;
+                self.register_i = index;
             }
             Instruction::IFX33(x) => {
                 // Calculate BCD of VX and store ar RI
@@ -275,7 +388,7 @@ impl Chip8 {
         let coord_x = (self.register_v[x] % 64) as usize;
         let coord_y = (self.register_v[y] % 32) as usize;
         let offset = coord_x % 8;
-        *self.flag_mut() = 0;
+        self.set_flag(0);
 
         for i in 0..n {
             let sprite = self.memory[self.register_i + i as usize];
@@ -290,7 +403,7 @@ impl Chip8 {
             let first_byte_sprite = sprite >> offset;
 
             if first_byte & first_byte_sprite != 0 {
-                *self.flag_mut() = 1;
+                self.set_flag(1);
             }
 
             self.memory[index] ^= first_byte_sprite;
@@ -300,7 +413,7 @@ impl Chip8 {
                 let second_byte_sprite = sprite << (8 - offset);
 
                 if second_byte & second_byte_sprite != 0 {
-                    *self.flag_mut() = 1;
+                    self.set_flag(1);
                 }
 
                 self.memory[index + 1] ^= second_byte_sprite;
@@ -314,17 +427,12 @@ impl Chip8 {
     }
 
     #[inline]
-    fn flag_mut(&mut self) -> &mut u8 {
-        &mut self.register_v[0xF]
-    }
-
-    #[inline]
-    fn flag(&self) -> u8 {
-        self.register_v[0xF]
+    fn set_flag(&mut self, value: u8) {
+        self.register_v[0xF] = value;
     }
 
     fn unknown_instruction(&self, instruction: u16) {
-        eprintln!("Unkown instruction: {:X}", instruction);
+        eprintln!("Unkown instruction: {:4X}", instruction);
         process::exit(1);
     }
 }
@@ -333,4 +441,5 @@ impl Chip8 {
 enum Quirk {
     SetYOnShift,
     IncrementIOnMemory,
+    Nnx,
 }

@@ -1,16 +1,20 @@
 use std::{
+    cell::RefCell,
     env::args,
     fs::File,
     io::Read,
-    sync::mpsc::{self},
+    rc::Rc,
     thread,
     time::{Duration, Instant},
 };
 
-use chip8::{chip8::Chip8, display::Renderer};
+use chip8::{
+    chip8::{Chip8, SdlKeyboard},
+    display::Renderer,
+};
 use sdl3::event::Event;
 
-const TARGET_FPS: f64 = 144.0;
+const TARGET_FPS: f64 = 800.0;
 const FRAME_TIME: f64 = 1.0 / TARGET_FPS;
 fn main() {
     // TODO proper arg parsing and config file
@@ -19,49 +23,29 @@ fn main() {
     let path = args.next().unwrap();
     let mut buf = Vec::new();
     File::open(path).unwrap().read_to_end(&mut buf).unwrap();
-    let mut c8 = Chip8::new(buf);
-    let (tx, rx) = mpsc::channel();
+    let context = sdl3::init().unwrap();
+    let pump = Rc::new(RefCell::new(context.event_pump().unwrap()));
+    let mut renderer = Renderer::new(context);
+    let mut c8 = Chip8::new(buf, SdlKeyboard::new(pump.clone()), None);
 
-    thread::spawn(move || {
-        loop {
-            let start = Instant::now();
-            let instruction = c8.fetch_and_decode();
-            let should_render = instruction.should_render();
-            c8.execute(instruction);
+    loop {
+        let start = Instant::now();
+        let render = c8.update();
 
-            let msg = if should_render {
-                let buf = Box::new(c8.display().to_owned());
-                Some(buf)
-            } else {
-                None
-            };
-
-            let send = tx.send(msg);
-
-            if send.is_err() {
-                return;
-            }
-
-            let end = Instant::now();
-            let elapsed = end - start;
-            if !elapsed.is_zero() {
-                thread::sleep(Duration::from_secs_f64(FRAME_TIME) - elapsed);
-            }
-        }
-    });
-
-    let mut event_handler = sdl3::init().unwrap().event_pump().unwrap();
-    let mut renderer = Renderer::new();
-
-    while let Ok(msg) = rx.recv() {
-        if let Some(buf) = msg {
-            renderer.draw(&buf);
-        }
-
-        for event in event_handler.poll_iter() {
+        for event in pump.borrow_mut().poll_iter() {
             if let Event::Quit { timestamp: _ } = event {
                 return;
             }
+        }
+
+        if render {
+            renderer.draw(c8.display());
+        }
+
+        let end = Instant::now();
+        let elapsed = end.saturating_duration_since(start);
+        if !elapsed.is_zero() {
+            thread::sleep(Duration::from_secs_f64(FRAME_TIME).saturating_sub(elapsed));
         }
     }
 }

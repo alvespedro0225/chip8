@@ -1,11 +1,12 @@
 use sdl3::{
+    Sdl,
     pixels::Color,
     render::{Canvas, FPoint},
     sys::render::SDL_LOGICAL_PRESENTATION_LETTERBOX,
     video::Window,
 };
 
-use crate::chip8::{DISPLAY_H, DISPLAY_W};
+use crate::chip8::{SCREEN_H, SCREEN_W};
 
 pub struct Renderer {
     canvas: Canvas<Window>,
@@ -13,11 +14,10 @@ pub struct Renderer {
 }
 
 impl Renderer {
-    pub fn new() -> Self {
-        let context = sdl3::init().unwrap();
+    pub fn new(context: Sdl) -> Self {
         let video = context.video().unwrap();
         let mut canvas = video
-            .window("Chip8", DISPLAY_W * 10, DISPLAY_H * 10)
+            .window("Chip8", SCREEN_W * 10, SCREEN_H * 10)
             .position_centered()
             .build()
             .unwrap()
@@ -53,15 +53,9 @@ impl Renderer {
         self.canvas.clear();
         self.canvas.set_draw_color(Color::WHITE);
         self.canvas
-            .set_logical_size(DISPLAY_W, DISPLAY_H, SDL_LOGICAL_PRESENTATION_LETTERBOX)
+            .set_logical_size(SCREEN_W, SCREEN_H, SDL_LOGICAL_PRESENTATION_LETTERBOX)
             .unwrap();
         self.canvas.draw_points(self.points.as_slice()).unwrap();
         self.canvas.present();
-    }
-}
-
-impl Default for Renderer {
-    fn default() -> Self {
-        Self::new()
     }
 }
