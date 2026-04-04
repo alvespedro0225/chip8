@@ -2,11 +2,35 @@ use std::collections::HashMap;
 
 use sdl3::keyboard::Scancode;
 
-pub type Keymap = HashMap<HexNumber, Scancode>;
-
-#[derive(Debug, Hash, PartialEq, Eq)]
+#[derive(Debug, Default, Hash, PartialEq, Eq, Clone, Copy)]
 pub struct HexNumber {
     pub(super) inner: usize,
+}
+
+#[derive(Debug, Default)]
+pub(super) struct Keymap {
+    scan_to_key: HashMap<Scancode, HexNumber>,
+    key_to_scan: HashMap<HexNumber, Scancode>,
+}
+
+impl Keymap {
+    pub fn new(
+        key_to_scan: HashMap<HexNumber, Scancode>,
+        scan_to_key: HashMap<Scancode, HexNumber>,
+    ) -> Self {
+        Self {
+            scan_to_key,
+            key_to_scan,
+        }
+    }
+
+    pub fn get_by_key(&self, key: &HexNumber) -> Scancode {
+        *self.key_to_scan.get(key).unwrap()
+    }
+
+    pub fn get_by_scancode(&self, code: &Scancode) -> Option<HexNumber> {
+        self.scan_to_key.get(code).cloned()
+    }
 }
 
 #[derive(Debug)]
@@ -41,7 +65,8 @@ impl TryFrom<u8> for HexNumber {
 }
 
 pub(super) fn default_keymap() -> Keymap {
-    let mut map = HashMap::new();
+    let mut key_to_scan = HashMap::new();
+    let mut scan_to_key = HashMap::new();
     let codes = [
         Scancode::X,
         Scancode::_1,
@@ -62,8 +87,9 @@ pub(super) fn default_keymap() -> Keymap {
     ];
 
     for (idx, code) in codes.into_iter().enumerate() {
-        map.insert(HexNumber::new(idx).unwrap(), code);
+        key_to_scan.insert(HexNumber::new(idx).unwrap(), code);
+        scan_to_key.insert(code, HexNumber::new(idx).unwrap());
     }
 
-    map
+    Keymap::new(key_to_scan, scan_to_key)
 }

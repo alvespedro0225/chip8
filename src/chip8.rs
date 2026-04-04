@@ -1,5 +1,5 @@
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     hash::Hash,
     process,
     sync::{
@@ -10,15 +10,14 @@ use std::{
     time::Duration,
 };
 
+use sdl3::keyboard::Scancode;
+
 use crate::chip8::{
     intruction::Instruction,
-    keyboard::KeyboardManager,
-    keymap::{Keymap, default_keymap},
+    keymap::{HexNumber, Keymap, default_keymap},
 };
-pub use keyboard::SdlKeyboard;
 
 mod intruction;
-mod keyboard;
 mod keymap;
 
 const FONT: [u8; 80] = [
@@ -47,37 +46,42 @@ const MEM_START: usize = 0x200;
 const REGISTER_AMOUNT: usize = 16;
 const SCREEN_START: usize = 0xF00;
 const SCREEN_END: usize = 0xFFF;
+const KEYBOARD_SIZE: usize = 16;
 
 type Quirks = HashSet<Quirk>;
 
 #[derive(Debug)]
-pub struct Chip8<K: KeyboardManager> {
+pub struct Chip8 {
     memory: [u8; MEM_SIZE],
     register_v: [u8; REGISTER_AMOUNT],
     register_i: usize,
     call_stack: Vec<usize>,
     pc: usize,
     quirks: HashSet<Quirk>,
-    keyboard: K,
+    keyboard: [bool; KEYBOARD_SIZE],
     keymap: Keymap,
+    watch_key: Option<usize>,
+    reset_keyboard: bool,
     delay: Arc<AtomicU8>,
     sound: Arc<AtomicU8>,
 }
 
-fn decrement_timer(timer: Arc<AtomicU8>) {
-    loop {
-        timer
-            .fetch_update(Ordering::Release, Ordering::Acquire, |v| {
-                Some(v.saturating_sub(1))
-            })
-            .unwrap();
+impl Chip8 {
+    pub fn new(
+        rom: Vec<u8>,
+        keymap: Option<HashMap<Scancode, HexNumber>>,
+        quirks: Option<Quirks>,
+    ) -> Self {
+        let keymap = keymap.map(|k| {
+            let mut reverse_map = HashMap::new();
 
-        thread::sleep(Duration::from_secs_f64(1.0 / 60.0));
-    }
-}
+            for (code, num) in k.iter() {
+                reverse_map.insert(*num, *code);
+            }
 
-impl<K: KeyboardManager> Chip8<K> {
-    pub fn new(rom: Vec<u8>, keyboard: K, keymap: Option<Keymap>, quirks: Option<Quirks>) -> Self {
+            Keymap::new(reverse_map, k)
+        });
+
         let mut chip8 = Self {
             memory: [0; MEM_SIZE],
             register_v: [0; REGISTER_AMOUNT],
@@ -85,10 +89,12 @@ impl<K: KeyboardManager> Chip8<K> {
             pc: MEM_START,
             register_i: 0,
             quirks: quirks.unwrap_or_else(default_quirks),
-            keyboard,
+            keyboard: [false; 16],
             keymap: keymap.unwrap_or_else(default_keymap),
+            watch_key: None,
             delay: Arc::new(AtomicU8::default()),
             sound: Arc::new(AtomicU8::default()),
+            reset_keyboard: false,
         };
         chip8.memory[MEM_START..(MEM_START + rom.len())].copy_from_slice(&rom);
         chip8.memory[FONT_START..(FONT_START + 80)].copy_from_slice(&FONT);
@@ -320,18 +326,16 @@ impl<K: KeyboardManager> Chip8<K> {
             Instruction::IEX9E(x) => {
                 let code = self
                     .keymap
-                    .get(&self.register_v[x].try_into().unwrap())
-                    .unwrap();
-                if self.keyboard.is_pressed(*code) {
+                    .get_by_key(&self.register_v[x].try_into().unwrap());
+                if self.is_scancode_pressed(code) {
                     self.pc += 2;
                 }
             }
             Instruction::IEXA1(x) => {
                 let code = self
                     .keymap
-                    .get(&self.register_v[x].try_into().unwrap())
-                    .unwrap();
-                if !self.keyboard.is_pressed(*code) {
+                    .get_by_key(&self.register_v[x].try_into().unwrap());
+                if !self.is_scancode_pressed(code) {
                     self.pc += 2;
                 }
             }
@@ -339,10 +343,24 @@ impl<K: KeyboardManager> Chip8<K> {
                 self.register_v[x] = self.delay.load(Ordering::Relaxed);
             }
             Instruction::IFX0A(x) => {
-                for (hex, code) in self.keymap.iter() {
-                    if self.keyboard.is_pressed(*code) {
-                        self.register_v[x] = hex.inner as u8;
+                if let Some(watch) = self.watch_key {
+                    if !self.keyboard[watch] {
+                        self.register_v[x] = watch as u8;
+                        self.watch_key = None;
                         return;
+                    }
+                } else {
+                    if !self.reset_keyboard {
+                        self.reset_keyboard();
+                        self.reset_keyboard = true;
+                    } else {
+                        for (idx, &pressed) in self.keyboard.iter().enumerate() {
+                            if pressed {
+                                self.watch_key = Some(idx);
+                                self.reset_keyboard = false;
+                                break;
+                            }
+                        }
                     }
                 }
 
@@ -419,6 +437,8 @@ impl<K: KeyboardManager> Chip8<K> {
 
             self.memory[index] ^= first_byte_sprite;
 
+            // coord_x / 8 being 7 means it's the x axis is
+            // wrapping. since wrapping is clipped just continue
             if coord_x / 8 == 7 {
                 continue;
             }
@@ -450,6 +470,29 @@ impl<K: KeyboardManager> Chip8<K> {
         eprintln!("Unkown instruction: {:4X}", instruction);
         process::exit(1);
     }
+
+    fn is_scancode_pressed(&self, code: Scancode) -> bool {
+        let hex = self.keymap.get_by_scancode(&code).unwrap();
+        self.keyboard[hex.inner]
+    }
+
+    pub fn press_key(&mut self, code: Scancode) {
+        if let Some(hex) = self.keymap.get_by_scancode(&code) {
+            self.keyboard[hex.inner] = true;
+        }
+    }
+
+    pub fn release_key(&mut self, code: Scancode) {
+        if let Some(hex) = self.keymap.get_by_scancode(&code) {
+            self.keyboard[hex.inner] = false;
+        }
+    }
+
+    fn reset_keyboard(&mut self) {
+        for key in &mut self.keyboard {
+            *key = false;
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Hash, Eq)]
@@ -467,4 +510,16 @@ fn default_quirks() -> Quirks {
     set.insert(Quirk::SetYOnShift);
 
     set
+}
+
+fn decrement_timer(timer: Arc<AtomicU8>) {
+    loop {
+        timer
+            .fetch_update(Ordering::Release, Ordering::Acquire, |v| {
+                Some(v.saturating_sub(1))
+            })
+            .unwrap();
+
+        thread::sleep(Duration::from_secs_f64(1.0 / 60.0));
+    }
 }
