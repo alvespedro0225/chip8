@@ -6,12 +6,13 @@ use std::{
     time::{Duration, Instant},
 };
 
-use chip8::{chip8::Chip8, display::Renderer};
+use chip8::{audio::AudioControllerSdl, chip8::Chip8, display::Renderer};
+use color_eyre::eyre::Result;
 use sdl3::event::Event;
 
-const TARGET_FPS: f64 = 800.0;
+const TARGET_FPS: f64 = 60.0;
 const FRAME_TIME: f64 = 1.0 / TARGET_FPS;
-fn main() {
+fn main() -> Result<()> {
     // TODO proper arg parsing and config file
     let mut args = args();
     let _ = args.next();
@@ -19,9 +20,10 @@ fn main() {
     let mut buf = Vec::new();
     File::open(path).unwrap().read_to_end(&mut buf).unwrap();
     let context = sdl3::init().unwrap();
+
     let mut pump = context.event_pump().unwrap();
-    let mut renderer = Renderer::new(context);
-    let mut c8 = Chip8::new(buf, None, None);
+    let mut c8 = Chip8::new(buf, None, None, AudioControllerSdl::new(&context)?);
+    let mut renderer = Renderer::new(&context);
 
     loop {
         let start = Instant::now();
@@ -33,7 +35,7 @@ fn main() {
 
         for event in pump.poll_iter() {
             match event {
-                Event::Quit { timestamp: _ } => return,
+                Event::Quit { timestamp: _ } => return Ok(()),
                 Event::KeyDown {
                     timestamp: _,
                     window_id: _,

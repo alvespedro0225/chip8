@@ -14,7 +14,7 @@ pub struct Renderer {
 }
 
 impl Renderer {
-    pub fn new(context: Sdl) -> Self {
+    pub fn new(context: &Sdl) -> Self {
         let video = context.video().unwrap();
         let mut canvas = video
             .window("Chip8", SCREEN_W * 10, SCREEN_H * 10)

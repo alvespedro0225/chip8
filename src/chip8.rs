@@ -1,4 +1,5 @@
 use std::{
+    cell::LazyCell,
     collections::{HashMap, HashSet},
     hash::Hash,
     process,
@@ -12,9 +13,12 @@ use std::{
 
 use sdl3::keyboard::Scancode;
 
-use crate::chip8::{
-    intruction::Instruction,
-    keymap::{HexNumber, Keymap, default_keymap},
+use crate::{
+    audio::AudioController,
+    chip8::{
+        intruction::Instruction,
+        keymap::{HexNumber, Keymap, default_keymap},
+    },
 };
 
 mod intruction;
@@ -47,11 +51,13 @@ const REGISTER_AMOUNT: usize = 16;
 const SCREEN_START: usize = 0xF00;
 const SCREEN_END: usize = 0xFFF;
 const KEYBOARD_SIZE: usize = 16;
+#[allow(clippy::declare_interior_mutable_const)]
+const DECREMENT_TIME: LazyCell<Duration> = LazyCell::new(|| Duration::from_secs_f64(1.0 / 60.0));
 
 type Quirks = HashSet<Quirk>;
 
 #[derive(Debug)]
-pub struct Chip8 {
+pub struct Chip8<A: AudioController> {
     memory: [u8; MEM_SIZE],
     register_v: [u8; REGISTER_AMOUNT],
     register_i: usize,
@@ -64,13 +70,15 @@ pub struct Chip8 {
     reset_keyboard: bool,
     delay: Arc<AtomicU8>,
     sound: Arc<AtomicU8>,
+    audio_controller: A,
 }
 
-impl Chip8 {
+impl<A: AudioController> Chip8<A> {
     pub fn new(
         rom: Vec<u8>,
         keymap: Option<HashMap<Scancode, HexNumber>>,
         quirks: Option<Quirks>,
+        audio_controller: A,
     ) -> Self {
         let keymap = keymap.map(|k| {
             let mut reverse_map = HashMap::new();
@@ -81,7 +89,6 @@ impl Chip8 {
 
             Keymap::new(reverse_map, k)
         });
-
         let mut chip8 = Self {
             memory: [0; MEM_SIZE],
             register_v: [0; REGISTER_AMOUNT],
@@ -95,17 +102,26 @@ impl Chip8 {
             delay: Arc::new(AtomicU8::default()),
             sound: Arc::new(AtomicU8::default()),
             reset_keyboard: false,
+            audio_controller,
         };
         chip8.memory[MEM_START..(MEM_START + rom.len())].copy_from_slice(&rom);
         chip8.memory[FONT_START..(FONT_START + 80)].copy_from_slice(&FONT);
 
         let d = chip8.delay.clone();
-        thread::spawn(|| {
-            decrement_timer(d);
+        thread::spawn(move || {
+            loop {
+                decrement_timer(&d);
+                let sleep_time = DECREMENT_TIME;
+                thread::sleep(*sleep_time);
+            }
         });
         let s = chip8.sound.clone();
-        thread::spawn(|| {
-            decrement_timer(s);
+        thread::spawn(move || {
+            loop {
+                decrement_timer(&s);
+                let sleep_time = DECREMENT_TIME;
+                thread::sleep(*sleep_time);
+            }
         });
         chip8
     }
@@ -113,6 +129,13 @@ impl Chip8 {
     pub fn update(&mut self) -> bool {
         let instruction = self.fetch_and_decode();
         let render = instruction.should_render();
+
+        if self.sound.load(Ordering::Relaxed) > 0
+            && let Err(err) = self.audio_controller.play()
+        {
+            eprintln!("{}", err);
+        }
+
         self.execute(instruction);
         render
     }
@@ -512,14 +535,10 @@ fn default_quirks() -> Quirks {
     set
 }
 
-fn decrement_timer(timer: Arc<AtomicU8>) {
-    loop {
-        timer
-            .fetch_update(Ordering::Release, Ordering::Acquire, |v| {
-                Some(v.saturating_sub(1))
-            })
-            .unwrap();
-
-        thread::sleep(Duration::from_secs_f64(1.0 / 60.0));
-    }
+fn decrement_timer(timer: &AtomicU8) {
+    timer
+        .fetch_update(Ordering::Release, Ordering::Acquire, |v| {
+            Some(v.saturating_sub(1))
+        })
+        .unwrap();
 }
