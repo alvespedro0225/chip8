@@ -1,6 +1,6 @@
 use std::{
     cell::LazyCell,
-    collections::{HashMap, HashSet},
+    collections::HashSet,
     hash::Hash,
     process,
     sync::{
@@ -17,12 +17,12 @@ use crate::{
     audio::AudioController,
     chip8::{
         intruction::Instruction,
-        keymap::{HexNumber, Keymap, default_keymap},
+        keymap::{KeyAction, Keymap},
     },
 };
 
 mod intruction;
-mod keymap;
+pub mod keymap;
 
 const FONT: [u8; 80] = [
     0xF0, 0x90, 0x90, 0x90, 0xF0, // 0
@@ -57,7 +57,7 @@ const DECREMENT_TIME: LazyCell<Duration> = LazyCell::new(|| Duration::from_secs_
 type Quirks = HashSet<Quirk>;
 
 #[derive(Debug)]
-pub struct Chip8<A: AudioController> {
+pub struct Chip8<'a, A: AudioController> {
     memory: [u8; MEM_SIZE],
     register_v: [u8; REGISTER_AMOUNT],
     register_i: usize,
@@ -65,7 +65,7 @@ pub struct Chip8<A: AudioController> {
     pc: usize,
     quirks: HashSet<Quirk>,
     keyboard: [bool; KEYBOARD_SIZE],
-    keymap: Keymap,
+    keymap: &'a Keymap,
     watch_key: Option<usize>,
     reset_keyboard: bool,
     delay: Arc<AtomicU8>,
@@ -73,22 +73,13 @@ pub struct Chip8<A: AudioController> {
     audio_controller: A,
 }
 
-impl<A: AudioController> Chip8<A> {
+impl<'a, A: AudioController> Chip8<'a, A> {
     pub fn new(
         rom: Vec<u8>,
-        keymap: Option<HashMap<Scancode, HexNumber>>,
+        keymap: &'a Keymap,
         quirks: Option<Quirks>,
         audio_controller: A,
     ) -> Self {
-        let keymap = keymap.map(|k| {
-            let mut reverse_map = HashMap::new();
-
-            for (code, num) in k.iter() {
-                reverse_map.insert(*num, *code);
-            }
-
-            Keymap::new(reverse_map, k)
-        });
         let mut chip8 = Self {
             memory: [0; MEM_SIZE],
             register_v: [0; REGISTER_AMOUNT],
@@ -97,7 +88,7 @@ impl<A: AudioController> Chip8<A> {
             register_i: 0,
             quirks: quirks.unwrap_or_else(default_quirks),
             keyboard: [false; 16],
-            keymap: keymap.unwrap_or_else(default_keymap),
+            keymap,
             watch_key: None,
             delay: Arc::new(AtomicU8::default()),
             sound: Arc::new(AtomicU8::default()),
@@ -347,17 +338,13 @@ impl<A: AudioController> Chip8<A> {
                 self.draw_screen(x, y, n);
             }
             Instruction::IEX9E(x) => {
-                let code = self
-                    .keymap
-                    .get_by_key(&self.register_v[x].try_into().unwrap());
+                let code = self.keymap.get_by_key(&self.register_to_key_action(x));
                 if self.is_scancode_pressed(code) {
                     self.pc += 2;
                 }
             }
             Instruction::IEXA1(x) => {
-                let code = self
-                    .keymap
-                    .get_by_key(&self.register_v[x].try_into().unwrap());
+                let code = self.keymap.get_by_key(&self.register_to_key_action(x));
                 if !self.is_scancode_pressed(code) {
                     self.pc += 2;
                 }
@@ -495,25 +482,59 @@ impl<A: AudioController> Chip8<A> {
     }
 
     fn is_scancode_pressed(&self, code: Scancode) -> bool {
-        let hex = self.keymap.get_by_scancode(&code).unwrap();
-        self.keyboard[hex.inner]
+        let key = self.keymap.get_by_scancode(&code).unwrap() as usize;
+        self.keyboard[key]
     }
 
     pub fn press_key(&mut self, code: Scancode) {
-        if let Some(hex) = self.keymap.get_by_scancode(&code) {
-            self.keyboard[hex.inner] = true;
+        if let Some(key) = self.keymap.get_by_scancode(&code) {
+            let key = key as usize;
+
+            if key >= self.keyboard.len() {
+                return;
+            }
+
+            self.keyboard[key] = true;
         }
     }
 
     pub fn release_key(&mut self, code: Scancode) {
-        if let Some(hex) = self.keymap.get_by_scancode(&code) {
-            self.keyboard[hex.inner] = false;
+        if let Some(key) = self.keymap.get_by_scancode(&code) {
+            let key = key as usize;
+
+            if key >= self.keyboard.len() {
+                return;
+            }
+
+            self.keyboard[key] = false;
         }
     }
 
     fn reset_keyboard(&mut self) {
         for key in &mut self.keyboard {
             *key = false;
+        }
+    }
+
+    fn register_to_key_action(&self, register: usize) -> KeyAction {
+        match self.register_v[register] {
+            0 => KeyAction::_0,
+            1 => KeyAction::_1,
+            2 => KeyAction::_2,
+            3 => KeyAction::_3,
+            4 => KeyAction::_4,
+            5 => KeyAction::_5,
+            6 => KeyAction::_6,
+            7 => KeyAction::_7,
+            8 => KeyAction::_8,
+            9 => KeyAction::_9,
+            0xA => KeyAction::A,
+            0xB => KeyAction::B,
+            0xC => KeyAction::C,
+            0xD => KeyAction::D,
+            0xE => KeyAction::E,
+            0xF => KeyAction::F,
+            _ => unreachable!(),
         }
     }
 }

@@ -2,21 +2,39 @@ use std::collections::HashMap;
 
 use sdl3::keyboard::Scancode;
 
-#[derive(Debug, Default, Hash, PartialEq, Eq, Clone, Copy)]
-pub struct HexNumber {
-    pub(super) inner: usize,
+#[derive(Debug, Hash, PartialEq, Eq, Clone, Copy)]
+pub enum KeyAction {
+    _0,
+    _1,
+    _2,
+    _3,
+    _4,
+    _5,
+    _6,
+    _7,
+    _8,
+    _9,
+    A,
+    B,
+    C,
+    D,
+    E,
+    F,
+    Reset,
+    Mute,
+    Pause,
 }
 
-#[derive(Debug, Default)]
-pub(super) struct Keymap {
-    scan_to_key: HashMap<Scancode, HexNumber>,
-    key_to_scan: HashMap<HexNumber, Scancode>,
+#[derive(Debug)]
+pub struct Keymap {
+    scan_to_key: HashMap<Scancode, KeyAction>,
+    key_to_scan: HashMap<KeyAction, Scancode>,
 }
 
 impl Keymap {
     pub fn new(
-        key_to_scan: HashMap<HexNumber, Scancode>,
-        scan_to_key: HashMap<Scancode, HexNumber>,
+        key_to_scan: HashMap<KeyAction, Scancode>,
+        scan_to_key: HashMap<Scancode, KeyAction>,
     ) -> Self {
         Self {
             scan_to_key,
@@ -24,72 +42,48 @@ impl Keymap {
         }
     }
 
-    pub fn get_by_key(&self, key: &HexNumber) -> Scancode {
+    pub fn get_by_key(&self, key: &KeyAction) -> Scancode {
         *self.key_to_scan.get(key).unwrap()
     }
 
-    pub fn get_by_scancode(&self, code: &Scancode) -> Option<HexNumber> {
+    pub fn get_by_scancode(&self, code: &Scancode) -> Option<KeyAction> {
         self.scan_to_key.get(code).cloned()
     }
 }
 
-#[derive(Debug)]
-pub enum HexConvertError {
-    TooBig,
-}
+impl Default for Keymap {
+    fn default() -> Self {
+        {
+            let mut key_to_scan = HashMap::new();
+            let mut scan_to_key = HashMap::new();
+            let codes = [
+                (Scancode::_1, KeyAction::_1),
+                (Scancode::_2, KeyAction::_2),
+                (Scancode::_3, KeyAction::_3),
+                (Scancode::_4, KeyAction::C),
+                (Scancode::Q, KeyAction::_4),
+                (Scancode::W, KeyAction::_5),
+                (Scancode::E, KeyAction::_6),
+                (Scancode::R, KeyAction::D),
+                (Scancode::A, KeyAction::_7),
+                (Scancode::S, KeyAction::_8),
+                (Scancode::D, KeyAction::_9),
+                (Scancode::F, KeyAction::E),
+                (Scancode::Z, KeyAction::A),
+                (Scancode::X, KeyAction::_0),
+                (Scancode::C, KeyAction::B),
+                (Scancode::V, KeyAction::F),
+                (Scancode::P, KeyAction::Pause),
+                (Scancode::T, KeyAction::Reset),
+                (Scancode::M, KeyAction::Mute),
+            ];
 
-impl HexNumber {
-    pub fn new(num: usize) -> Result<Self, HexConvertError> {
-        if num <= 0xF {
-            Ok(Self { inner: num })
-        } else {
-            Err(HexConvertError::TooBig)
+            for (scancode, key_action) in codes {
+                key_to_scan.insert(key_action, scancode);
+                scan_to_key.insert(scancode, key_action);
+            }
+
+            Keymap::new(key_to_scan, scan_to_key)
         }
     }
-}
-
-impl TryFrom<usize> for HexNumber {
-    type Error = HexConvertError;
-
-    fn try_from(value: usize) -> Result<Self, Self::Error> {
-        Self::new(value)
-    }
-}
-
-impl TryFrom<u8> for HexNumber {
-    type Error = HexConvertError;
-
-    fn try_from(value: u8) -> Result<Self, Self::Error> {
-        Self::new(value as usize)
-    }
-}
-
-pub(super) fn default_keymap() -> Keymap {
-    let mut key_to_scan = HashMap::new();
-    let mut scan_to_key = HashMap::new();
-    let codes = [
-        Scancode::X,
-        Scancode::_1,
-        Scancode::_2,
-        Scancode::_3,
-        Scancode::Q,
-        Scancode::W,
-        Scancode::E,
-        Scancode::A,
-        Scancode::S,
-        Scancode::D,
-        Scancode::Z,
-        Scancode::C,
-        Scancode::_4,
-        Scancode::R,
-        Scancode::F,
-        Scancode::V,
-    ];
-
-    for (idx, code) in codes.into_iter().enumerate() {
-        key_to_scan.insert(HexNumber::new(idx).unwrap(), code);
-        scan_to_key.insert(code, HexNumber::new(idx).unwrap());
-    }
-
-    Keymap::new(key_to_scan, scan_to_key)
 }

@@ -6,11 +6,15 @@ use std::{
     time::{Duration, Instant},
 };
 
-use chip8::{audio::AudioControllerSdl, chip8::Chip8, display::Renderer};
+use chip8::{
+    audio::AudioControllerSdl,
+    chip8::{Chip8, keymap::Keymap},
+    display::Renderer,
+};
 use color_eyre::eyre::Result;
 use sdl3::event::Event;
 
-const TARGET_FPS: f64 = 60.0;
+const TARGET_FPS: f64 = 800.0;
 const FRAME_TIME: f64 = 1.0 / TARGET_FPS;
 fn main() -> Result<()> {
     // TODO proper arg parsing and config file
@@ -22,7 +26,8 @@ fn main() -> Result<()> {
     let context = sdl3::init().unwrap();
 
     let mut pump = context.event_pump().unwrap();
-    let mut c8 = Chip8::new(buf, None, None, AudioControllerSdl::new(&context)?);
+    let keymap = Keymap::default();
+    let mut c8 = Chip8::new(buf, &keymap, None, AudioControllerSdl::new(&context)?);
     let mut renderer = Renderer::new(&context);
 
     loop {
