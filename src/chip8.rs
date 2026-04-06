@@ -85,7 +85,9 @@ pub struct Chip8<A: AudioController> {
     delay: Arc<AtomicU8>,
     sound: Arc<AtomicU8>,
     audio_controller: A,
-    is_paused: bool,
+    paused: bool,
+    rom: Box<[u8]>,
+    muted: bool,
 }
 
 impl<A: AudioController> Chip8<A> {
@@ -103,9 +105,11 @@ impl<A: AudioController> Chip8<A> {
             sound: Arc::new(AtomicU8::default()),
             reset_keyboard: false,
             audio_controller,
-            is_paused: false,
+            paused: false,
+            rom: rom.into_boxed_slice(),
+            muted: false,
         };
-        chip8.memory[MEM_START..(MEM_START + rom.len())].copy_from_slice(&rom);
+        chip8.load_rom();
         chip8.memory[FONT_START..(FONT_START + 80)].copy_from_slice(&FONT);
 
         let d = chip8.delay.clone();
@@ -128,14 +132,15 @@ impl<A: AudioController> Chip8<A> {
     }
 
     pub fn update(&mut self) -> bool {
-        if self.is_paused {
+        if self.paused {
             return false;
         }
 
         let instruction = self.fetch_and_decode();
         let render = instruction.should_render();
 
-        if self.sound.load(Ordering::Relaxed) > 0
+        if !self.muted
+            && self.sound.load(Ordering::Relaxed) > 0
             && let Err(err) = self.audio_controller.play()
         {
             eprintln!("{}", err);
@@ -162,7 +167,29 @@ impl<A: AudioController> Chip8<A> {
 
     #[inline]
     pub fn toggle_pause(&mut self) {
-        self.is_paused = !self.is_paused;
+        self.paused = !self.paused;
+    }
+
+    #[inline]
+    pub fn toggle_mute(&mut self) {
+        self.muted = !self.muted;
+    }
+
+    #[inline]
+    pub fn reset(&mut self) {
+        self.pc = MEM_START;
+        self.delay.store(0, Ordering::Relaxed);
+        self.sound.store(0, Ordering::Relaxed);
+        self.call_stack.clear();
+        self.load_rom();
+
+        for i in SCREEN_START..(SCREEN_END + 1) {
+            self.memory[i] = 0;
+        }
+
+        for i in 0..self.register_v.len() {
+            self.register_v[i] = 0;
+        }
     }
 
     fn fetch_and_decode(&mut self) -> Instruction {
@@ -514,6 +541,11 @@ impl<A: AudioController> Chip8<A> {
         for key in &mut self.keyboard {
             *key = false;
         }
+    }
+
+    #[inline]
+    fn load_rom(&mut self) {
+        self.memory[MEM_START..(MEM_START + self.rom.len())].copy_from_slice(&self.rom);
     }
 }
 

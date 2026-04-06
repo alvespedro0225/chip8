@@ -57,8 +57,8 @@ fn main() -> Result<()> {
                             KeyAction::Pause => {
                                 c8.toggle_pause();
                             }
-                            KeyAction::Mute => todo!(),
-                            KeyAction::Reset => todo!(),
+                            KeyAction::Mute => c8.toggle_mute(),
+                            KeyAction::Reset => c8.reset(),
                             KeyAction::Chip8Key(key) => c8.press_key(key),
                         }
                     }
