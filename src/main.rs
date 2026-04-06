@@ -8,11 +8,9 @@ use std::{
 
 use chip8::{
     audio::AudioControllerSdl,
-    chip8::{
-        Chip8,
-        keymap::{KeyAction, Keymap},
-    },
+    chip8::Chip8,
     display::Renderer,
+    keyboard::{KeyAction, Keymap},
 };
 use color_eyre::eyre::Result;
 use sdl3::event::Event;
@@ -54,14 +52,14 @@ fn main() -> Result<()> {
                     which: _,
                     raw: _,
                 } => {
-                    if let Some(key) = keymap.get_by_scancode(&code) {
-                        match key {
+                    if let Some(action) = keymap.get(&code) {
+                        match action {
                             KeyAction::Pause => {
                                 c8.toggle_pause();
                             }
                             KeyAction::Mute => todo!(),
                             KeyAction::Reset => todo!(),
-                            _ => c8.press_key(key),
+                            KeyAction::Chip8Key(key) => c8.press_key(key),
                         }
                     }
                 }
@@ -75,10 +73,10 @@ fn main() -> Result<()> {
                     which: _,
                     raw: _,
                 } => {
-                    if let Some(key) = keymap.get_by_scancode(&code) {
-                        match key {
+                    if let Some(action) = keymap.get(&code) {
+                        match action {
                             KeyAction::Reset | KeyAction::Mute | KeyAction::Pause => {}
-                            _ => c8.release_key(key),
+                            KeyAction::Chip8Key(key) => c8.release_key(key),
                         }
                     }
                 }

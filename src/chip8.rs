@@ -11,13 +11,9 @@ use std::{
     time::Duration,
 };
 
-use crate::{
-    audio::AudioController,
-    chip8::{intruction::Instruction, keymap::KeyAction},
-};
+use crate::{audio::AudioController, chip8::intruction::Instruction};
 
 mod intruction;
-pub mod keymap;
 
 const FONT: [u8; 80] = [
     0xF0, 0x90, 0x90, 0x90, 0xF0, // 0
@@ -50,6 +46,26 @@ const KEYBOARD_SIZE: usize = 16;
 const DECREMENT_TIME: LazyCell<Duration> = LazyCell::new(|| Duration::from_secs_f64(1.0 / 60.0));
 
 type Quirks = HashSet<Quirk>;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Key {
+    _0,
+    _1,
+    _2,
+    _3,
+    _4,
+    _5,
+    _6,
+    _7,
+    _8,
+    _9,
+    A,
+    B,
+    C,
+    D,
+    E,
+    F,
+}
 
 #[derive(Debug)]
 pub struct Chip8<A: AudioController> {
@@ -473,11 +489,11 @@ impl<A: AudioController> Chip8<A> {
         process::exit(1);
     }
 
-    pub fn press_key(&mut self, key: KeyAction) {
+    pub fn press_key(&mut self, key: Key) {
         self.keyboard[key as usize] = true;
     }
 
-    pub fn release_key(&mut self, key: KeyAction) {
+    pub fn release_key(&mut self, key: Key) {
         self.keyboard[key as usize] = false;
     }
 
