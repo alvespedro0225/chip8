@@ -15,8 +15,8 @@ use chip8::{
 use color_eyre::eyre::Result;
 use sdl3::event::Event;
 
-const TARGET_FPS: f64 = 800.0;
-const FRAME_TIME: f64 = 1.0 / TARGET_FPS;
+const INSTRUCTIONS_PER_SECOND: f64 = 700.0;
+const TIME_PER_INSTRUCTION: f64 = 1.0 / INSTRUCTIONS_PER_SECOND;
 fn main() -> Result<()> {
     // TODO proper arg parsing and config file
     let mut args = args();
@@ -34,7 +34,6 @@ fn main() -> Result<()> {
     loop {
         let start = Instant::now();
         let render = c8.update();
-
         if render {
             renderer.draw(c8.display());
         }
@@ -86,8 +85,7 @@ fn main() -> Result<()> {
 
         let end = Instant::now();
         let elapsed = end.saturating_duration_since(start);
-        if !elapsed.is_zero() {
-            thread::sleep(Duration::from_secs_f64(FRAME_TIME).saturating_sub(elapsed));
-        }
+        let time = Duration::from_secs_f64(TIME_PER_INSTRUCTION).saturating_sub(elapsed);
+        thread::sleep(time);
     }
 }

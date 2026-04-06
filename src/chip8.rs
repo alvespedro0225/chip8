@@ -110,7 +110,7 @@ impl<A: AudioController> Chip8<A> {
             muted: false,
         };
         chip8.load_rom();
-        chip8.memory[FONT_START..(FONT_START + 80)].copy_from_slice(&FONT);
+        chip8.memory[FONT_START..(FONT_START + FONT.len())].copy_from_slice(&FONT);
 
         let d = chip8.delay.clone();
         thread::spawn(move || {
@@ -182,10 +182,7 @@ impl<A: AudioController> Chip8<A> {
         self.sound.store(0, Ordering::Relaxed);
         self.call_stack.clear();
         self.load_rom();
-
-        for i in SCREEN_START..(SCREEN_END + 1) {
-            self.memory[i] = 0;
-        }
+        self.clear_screen();
 
         for i in 0..self.register_v.len() {
             self.register_v[i] = 0;
@@ -284,9 +281,7 @@ impl<A: AudioController> Chip8<A> {
         match instruction {
             Instruction::I00E0 => {
                 // Clears screen
-                for i in &mut self.memory[SCREEN_START..(SCREEN_END + 1)] {
-                    *i = 0;
-                }
+                self.clear_screen();
             }
             Instruction::I00EE => {
                 self.pc = self.call_stack.pop().unwrap();
@@ -546,6 +541,13 @@ impl<A: AudioController> Chip8<A> {
     #[inline]
     fn load_rom(&mut self) {
         self.memory[MEM_START..(MEM_START + self.rom.len())].copy_from_slice(&self.rom);
+    }
+
+    #[inline]
+    fn clear_screen(&mut self) {
+        for i in SCREEN_START..(SCREEN_END + 1) {
+            self.memory[i] = 0;
+        }
     }
 }
 
