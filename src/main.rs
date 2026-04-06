@@ -2,7 +2,7 @@ use std::{
     env::args,
     fs::File,
     io::Read,
-    thread,
+    process, thread,
     time::{Duration, Instant},
 };
 
@@ -20,16 +20,29 @@ use color_eyre::eyre::Result;
 use config::Config;
 use sdl3::{event::Event, keyboard::Scancode};
 
+const HELP: &str = "Usage: chip8 {path/to/rom}";
+
 const IPS_DEFAULT: f64 = 700.0;
 fn main() -> Result<()> {
-    // TODO proper arg parsing and config file
-    let mut args = args();
-    let _ = args.next();
-    let path = args.next().unwrap();
+    let args: Vec<_> = args().collect();
+
+    if args.len() != 2 {
+        println!("{HELP}");
+        process::exit(1);
+    }
+
+    match args[1].as_str() {
+        "--help" | "-h" => {
+            println!("{HELP}");
+            return Ok(());
+        }
+        _ => {}
+    }
+
     let mut buf = Vec::new();
-    File::open(path).unwrap().read_to_end(&mut buf).unwrap();
-    let context = sdl3::init().unwrap();
-    let mut pump = context.event_pump().unwrap();
+    File::open(&args[1])?.read_to_end(&mut buf)?;
+    let context = sdl3::init()?;
+    let mut pump = context.event_pump()?;
     let (quirks, keymap, time_per_instruction) = resolve_settings()?;
     let mut c8 = Chip8::new(buf, quirks, AudioControllerSdl::new(&context)?);
     let mut renderer = Renderer::new(&context);
