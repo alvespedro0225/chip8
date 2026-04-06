@@ -11,14 +11,9 @@ use std::{
     time::Duration,
 };
 
-use sdl3::keyboard::Scancode;
-
 use crate::{
     audio::AudioController,
-    chip8::{
-        intruction::Instruction,
-        keymap::{KeyAction, Keymap},
-    },
+    chip8::{intruction::Instruction, keymap::KeyAction},
 };
 
 mod intruction;
@@ -57,7 +52,7 @@ const DECREMENT_TIME: LazyCell<Duration> = LazyCell::new(|| Duration::from_secs_
 type Quirks = HashSet<Quirk>;
 
 #[derive(Debug)]
-pub struct Chip8<'a, A: AudioController> {
+pub struct Chip8<A: AudioController> {
     memory: [u8; MEM_SIZE],
     register_v: [u8; REGISTER_AMOUNT],
     register_i: usize,
@@ -65,21 +60,16 @@ pub struct Chip8<'a, A: AudioController> {
     pc: usize,
     quirks: HashSet<Quirk>,
     keyboard: [bool; KEYBOARD_SIZE],
-    keymap: &'a Keymap,
     watch_key: Option<usize>,
     reset_keyboard: bool,
     delay: Arc<AtomicU8>,
     sound: Arc<AtomicU8>,
     audio_controller: A,
+    is_paused: bool,
 }
 
-impl<'a, A: AudioController> Chip8<'a, A> {
-    pub fn new(
-        rom: Vec<u8>,
-        keymap: &'a Keymap,
-        quirks: Option<Quirks>,
-        audio_controller: A,
-    ) -> Self {
+impl<A: AudioController> Chip8<A> {
+    pub fn new(rom: Vec<u8>, quirks: Option<Quirks>, audio_controller: A) -> Self {
         let mut chip8 = Self {
             memory: [0; MEM_SIZE],
             register_v: [0; REGISTER_AMOUNT],
@@ -88,12 +78,12 @@ impl<'a, A: AudioController> Chip8<'a, A> {
             register_i: 0,
             quirks: quirks.unwrap_or_else(default_quirks),
             keyboard: [false; 16],
-            keymap,
             watch_key: None,
             delay: Arc::new(AtomicU8::default()),
             sound: Arc::new(AtomicU8::default()),
             reset_keyboard: false,
             audio_controller,
+            is_paused: false,
         };
         chip8.memory[MEM_START..(MEM_START + rom.len())].copy_from_slice(&rom);
         chip8.memory[FONT_START..(FONT_START + 80)].copy_from_slice(&FONT);
@@ -118,6 +108,10 @@ impl<'a, A: AudioController> Chip8<'a, A> {
     }
 
     pub fn update(&mut self) -> bool {
+        if self.is_paused {
+            return false;
+        }
+
         let instruction = self.fetch_and_decode();
         let render = instruction.should_render();
 
@@ -338,14 +332,12 @@ impl<'a, A: AudioController> Chip8<'a, A> {
                 self.draw_screen(x, y, n);
             }
             Instruction::IEX9E(x) => {
-                let code = self.keymap.get_by_key(&self.register_to_key_action(x));
-                if self.is_scancode_pressed(code) {
+                if self.keyboard[self.register_v[x] as usize] {
                     self.pc += 2;
                 }
             }
             Instruction::IEXA1(x) => {
-                let code = self.keymap.get_by_key(&self.register_to_key_action(x));
-                if !self.is_scancode_pressed(code) {
+                if !self.keyboard[self.register_v[x] as usize] {
                     self.pc += 2;
                 }
             }
@@ -481,60 +473,21 @@ impl<'a, A: AudioController> Chip8<'a, A> {
         process::exit(1);
     }
 
-    fn is_scancode_pressed(&self, code: Scancode) -> bool {
-        let key = self.keymap.get_by_scancode(&code).unwrap() as usize;
-        self.keyboard[key]
+    pub fn press_key(&mut self, key: KeyAction) {
+        self.keyboard[key as usize] = true;
     }
 
-    pub fn press_key(&mut self, code: Scancode) {
-        if let Some(key) = self.keymap.get_by_scancode(&code) {
-            let key = key as usize;
-
-            if key >= self.keyboard.len() {
-                return;
-            }
-
-            self.keyboard[key] = true;
-        }
+    pub fn release_key(&mut self, key: KeyAction) {
+        self.keyboard[key as usize] = false;
     }
 
-    pub fn release_key(&mut self, code: Scancode) {
-        if let Some(key) = self.keymap.get_by_scancode(&code) {
-            let key = key as usize;
-
-            if key >= self.keyboard.len() {
-                return;
-            }
-
-            self.keyboard[key] = false;
-        }
+    pub fn toggle_pause(&mut self) {
+        self.is_paused = !self.is_paused;
     }
 
     fn reset_keyboard(&mut self) {
         for key in &mut self.keyboard {
             *key = false;
-        }
-    }
-
-    fn register_to_key_action(&self, register: usize) -> KeyAction {
-        match self.register_v[register] {
-            0 => KeyAction::_0,
-            1 => KeyAction::_1,
-            2 => KeyAction::_2,
-            3 => KeyAction::_3,
-            4 => KeyAction::_4,
-            5 => KeyAction::_5,
-            6 => KeyAction::_6,
-            7 => KeyAction::_7,
-            8 => KeyAction::_8,
-            9 => KeyAction::_9,
-            0xA => KeyAction::A,
-            0xB => KeyAction::B,
-            0xC => KeyAction::C,
-            0xD => KeyAction::D,
-            0xE => KeyAction::E,
-            0xF => KeyAction::F,
-            _ => unreachable!(),
         }
     }
 }

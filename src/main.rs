@@ -8,7 +8,10 @@ use std::{
 
 use chip8::{
     audio::AudioControllerSdl,
-    chip8::{Chip8, keymap::Keymap},
+    chip8::{
+        Chip8,
+        keymap::{KeyAction, Keymap},
+    },
     display::Renderer,
 };
 use color_eyre::eyre::Result;
@@ -27,7 +30,7 @@ fn main() -> Result<()> {
 
     let mut pump = context.event_pump().unwrap();
     let keymap = Keymap::default();
-    let mut c8 = Chip8::new(buf, &keymap, None, AudioControllerSdl::new(&context)?);
+    let mut c8 = Chip8::new(buf, None, AudioControllerSdl::new(&context)?);
     let mut renderer = Renderer::new(&context);
 
     loop {
@@ -51,7 +54,16 @@ fn main() -> Result<()> {
                     which: _,
                     raw: _,
                 } => {
-                    c8.press_key(code);
+                    if let Some(key) = keymap.get_by_scancode(&code) {
+                        match key {
+                            KeyAction::Pause => {
+                                c8.toggle_pause();
+                            }
+                            KeyAction::Mute => todo!(),
+                            KeyAction::Reset => todo!(),
+                            _ => c8.press_key(key),
+                        }
+                    }
                 }
                 Event::KeyUp {
                     timestamp: _,
@@ -63,7 +75,12 @@ fn main() -> Result<()> {
                     which: _,
                     raw: _,
                 } => {
-                    c8.release_key(code);
+                    if let Some(key) = keymap.get_by_scancode(&code) {
+                        match key {
+                            KeyAction::Reset | KeyAction::Mute | KeyAction::Pause => {}
+                            _ => c8.release_key(key),
+                        }
+                    }
                 }
                 _ => {}
             }
