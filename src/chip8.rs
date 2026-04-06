@@ -1,5 +1,6 @@
 use std::{
     cell::LazyCell,
+    fmt::Display,
     hash::Hash,
     process,
     sync::{
@@ -69,6 +70,29 @@ pub enum Key {
     D,
     E,
     F,
+}
+
+impl Display for Key {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::_0 => write!(f, "0"),
+            Self::_1 => write!(f, "1"),
+            Self::_2 => write!(f, "2"),
+            Self::_3 => write!(f, "3"),
+            Self::_4 => write!(f, "4"),
+            Self::_5 => write!(f, "5"),
+            Self::_6 => write!(f, "6"),
+            Self::_7 => write!(f, "7"),
+            Self::_8 => write!(f, "8"),
+            Self::_9 => write!(f, "9"),
+            Self::A => write!(f, "A"),
+            Self::B => write!(f, "B"),
+            Self::C => write!(f, "C"),
+            Self::D => write!(f, "D"),
+            Self::E => write!(f, "E"),
+            Self::F => write!(f, "F"),
+        }
+    }
 }
 
 #[derive(Debug)]

@@ -1,4 +1,8 @@
-use std::collections::{HashMap, HashSet};
+use std::{
+    collections::{HashMap, HashSet},
+    fmt::Display,
+    process,
+};
 
 use sdl3::keyboard::Scancode;
 
@@ -41,6 +45,17 @@ impl TryFrom<String> for KeyAction {
     }
 }
 
+impl Display for KeyAction {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Chip8Key(key) => write!(f, "Keypad \"{key}\""),
+            Self::Reset => write!(f, "Reset"),
+            Self::Mute => write!(f, "Mute"),
+            Self::Pause => write!(f, "Pause"),
+        }
+    }
+}
+
 const DEFAULT_KEYS: [(Scancode, KeyAction); 19] = [
     (Scancode::_1, KeyAction::Chip8Key(Key::_1)),
     (Scancode::_2, KeyAction::Chip8Key(Key::_2)),
@@ -79,8 +94,11 @@ impl Keymap {
         }
 
         for (code, action) in DEFAULT_KEYS {
-            if !actions.contains(&action) {
-                inner.insert(code, action);
+            if !actions.contains(&action)
+                && let Some(old) = inner.insert(code, action)
+            {
+                eprintln!("Key {} is registered for both {} and {}", code, old, action);
+                process::exit(1);
             }
         }
 
