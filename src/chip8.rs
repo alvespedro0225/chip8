@@ -91,14 +91,14 @@ pub struct Chip8<A: AudioController> {
 }
 
 impl<A: AudioController> Chip8<A> {
-    pub fn new(rom: Vec<u8>, quirks: Option<Quirks>, audio_controller: A) -> Self {
+    pub fn new(rom: Vec<u8>, quirks: Quirks, audio_controller: A) -> Self {
         let mut chip8 = Self {
             memory: [0; MEM_SIZE],
             register_v: [0; REGISTER_AMOUNT],
             call_stack: Vec::new(),
             pc: MEM_START,
             register_i: 0,
-            quirks: quirks.unwrap_or_default(),
+            quirks,
             keyboard: [false; 16],
             watch_key: None,
             delay: Arc::new(AtomicU8::default()),
@@ -346,7 +346,7 @@ impl<A: AudioController> Chip8<A> {
                 self.set_flag(if uf { 0 } else { 1 });
             }
             Instruction::I8XY6(x, y) => {
-                if self.quirks.contains(&Quirk::SetYOnShift) {
+                if self.quirks.contains(&Quirk::SetY) {
                     self.register_v[x] = self.register_v[y];
                 }
 
@@ -360,7 +360,7 @@ impl<A: AudioController> Chip8<A> {
                 self.set_flag(if uf { 0 } else { 1 });
             }
             Instruction::I8XYE(x, y) => {
-                if self.quirks.contains(&Quirk::SetYOnShift) {
+                if self.quirks.contains(&Quirk::SetY) {
                     self.register_v[x] = self.register_v[y];
                 }
 
@@ -461,7 +461,7 @@ impl<A: AudioController> Chip8<A> {
                     self.memory[self.register_i + i] = self.register_v[i];
                 }
 
-                if self.quirks.contains(&Quirk::IncrementIOnMemory) {
+                if self.quirks.contains(&Quirk::IncrementI) {
                     self.register_i += x + 1;
                 }
             }
@@ -470,7 +470,7 @@ impl<A: AudioController> Chip8<A> {
                     self.register_v[i] = self.memory[self.register_i + i];
                 }
 
-                if self.quirks.contains(&Quirk::IncrementIOnMemory) {
+                if self.quirks.contains(&Quirk::IncrementI) {
                     self.register_i += x + 1;
                 }
             }

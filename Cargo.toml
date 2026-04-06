@@ -5,5 +5,7 @@ edition = "2024"
 
 [dependencies]
 color-eyre = "0.6.5"
+config = "0.15.22"
 rand = "0.10.0"
 sdl3 = "0.17.3"
+thiserror = "2.0.18"
