@@ -90,11 +90,6 @@ impl Keymap {
     pub fn get(&self, code: &Scancode) -> Option<KeyAction> {
         self.inner.get(code).cloned()
     }
-
-    pub fn replace(&mut self, action: KeyAction, code: Scancode) {
-        // TODO log this
-        let _ = self.inner.insert(code, action);
-    }
 }
 
 impl Default for Keymap {

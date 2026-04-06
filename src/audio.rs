@@ -12,7 +12,6 @@ const AMPLITUDE: i16 = 5_000;
 
 pub trait AudioController {
     fn play(&mut self) -> Result<()>;
-    fn pause(&mut self) -> Result<()>;
 }
 
 pub struct AudioControllerSdl {
@@ -36,10 +35,6 @@ impl AudioControllerSdl {
 impl AudioController for AudioControllerSdl {
     fn play(&mut self) -> Result<()> {
         Ok(self.device.resume()?)
-    }
-
-    fn pause(&mut self) -> Result<()> {
-        Ok(self.device.pause()?)
     }
 }
 
