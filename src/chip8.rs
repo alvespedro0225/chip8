@@ -1,6 +1,5 @@
 use std::{
     cell::LazyCell,
-    collections::HashSet,
     hash::Hash,
     process,
     sync::{
@@ -11,9 +10,16 @@ use std::{
     time::Duration,
 };
 
-use crate::{audio::AudioController, chip8::intruction::Instruction};
+use crate::{
+    audio::AudioController,
+    chip8::{
+        intruction::Instruction,
+        quirk::{Quirk, Quirks},
+    },
+};
 
 mod intruction;
+pub mod quirk;
 
 const FONT: [u8; 80] = [
     0xF0, 0x90, 0x90, 0x90, 0xF0, // 0
@@ -45,8 +51,6 @@ const KEYBOARD_SIZE: usize = 16;
 #[allow(clippy::declare_interior_mutable_const)]
 const DECREMENT_TIME: LazyCell<Duration> = LazyCell::new(|| Duration::from_secs_f64(1.0 / 60.0));
 
-type Quirks = HashSet<Quirk>;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Key {
     _0,
@@ -74,7 +78,7 @@ pub struct Chip8<A: AudioController> {
     register_i: usize,
     call_stack: Vec<usize>,
     pc: usize,
-    quirks: HashSet<Quirk>,
+    quirks: Quirks,
     keyboard: [bool; KEYBOARD_SIZE],
     watch_key: Option<usize>,
     reset_keyboard: bool,
@@ -92,7 +96,7 @@ impl<A: AudioController> Chip8<A> {
             call_stack: Vec::new(),
             pc: MEM_START,
             register_i: 0,
-            quirks: quirks.unwrap_or_else(default_quirks),
+            quirks: quirks.unwrap_or_default(),
             keyboard: [false; 16],
             watch_key: None,
             delay: Arc::new(AtomicU8::default()),
@@ -139,6 +143,26 @@ impl<A: AudioController> Chip8<A> {
 
         self.execute(instruction);
         render
+    }
+
+    #[inline]
+    pub fn display(&self) -> &[u8] {
+        &self.memory[SCREEN_START..(SCREEN_END + 1)]
+    }
+
+    #[inline]
+    pub fn press_key(&mut self, key: Key) {
+        self.keyboard[key as usize] = true;
+    }
+
+    #[inline]
+    pub fn release_key(&mut self, key: Key) {
+        self.keyboard[key as usize] = false;
+    }
+
+    #[inline]
+    pub fn toggle_pause(&mut self) {
+        self.is_paused = !self.is_paused;
     }
 
     fn fetch_and_decode(&mut self) -> Instruction {
@@ -475,32 +499,17 @@ impl<A: AudioController> Chip8<A> {
     }
 
     #[inline]
-    pub fn display(&self) -> &[u8] {
-        &self.memory[SCREEN_START..(SCREEN_END + 1)]
-    }
-
-    #[inline]
     fn set_flag(&mut self, value: u8) {
         self.register_v[0xF] = value;
     }
 
+    #[inline]
     fn unknown_instruction(&self, instruction: u16) {
         eprintln!("Unkown instruction: {:4X}", instruction);
         process::exit(1);
     }
 
-    pub fn press_key(&mut self, key: Key) {
-        self.keyboard[key as usize] = true;
-    }
-
-    pub fn release_key(&mut self, key: Key) {
-        self.keyboard[key as usize] = false;
-    }
-
-    pub fn toggle_pause(&mut self) {
-        self.is_paused = !self.is_paused;
-    }
-
+    #[inline]
     fn reset_keyboard(&mut self) {
         for key in &mut self.keyboard {
             *key = false;
@@ -508,23 +517,7 @@ impl<A: AudioController> Chip8<A> {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Hash, Eq)]
-pub enum Quirk {
-    SetYOnShift,
-    IncrementIOnMemory,
-    Nnx,
-    VfReset,
-}
-
-fn default_quirks() -> Quirks {
-    let mut set = HashSet::new();
-    set.insert(Quirk::VfReset);
-    set.insert(Quirk::IncrementIOnMemory);
-    set.insert(Quirk::SetYOnShift);
-
-    set
-}
-
+#[inline]
 fn decrement_timer(timer: &AtomicU8) {
     timer
         .fetch_update(Ordering::Release, Ordering::Acquire, |v| {
