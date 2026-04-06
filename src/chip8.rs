@@ -443,7 +443,7 @@ impl<A: AudioController> Chip8<A> {
                 }
             }
             Instruction::IFX29(x) => {
-                let index = self.register_v[x] as usize + FONT_START;
+                let index = self.register_v[x] as usize * 5 + FONT_START;
                 self.register_i = index;
             }
             Instruction::IFX33(x) => {
